@@ -1,11 +1,14 @@
 package com.RoyalAirways.FlightManagement.Services;
 
+import java.security.SecureRandom;
 import java.util.Optional;
 
+import org.apache.commons.lang3.RandomStringUtils;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import com.RoyalAirways.FlightManagement.DTO.UserLogin;
@@ -20,14 +23,38 @@ public class UserServiceImpl implements UserService {
 	private ModelMapper modelMapper;
 	
 	@Autowired
+	private EmailService emailService;
+	
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+	
+	@Autowired
 	private UserRepository userRepository;
 
 	@Override
 	public ResponseEntity<String> registerUser(UserRegister userRegister) {
+		Optional<User> userOpt = userRepository.findByEmail(userRegister.getEmail());
+		if(userOpt.isPresent()) {
+			return new ResponseEntity<>("Email Already Exsist",HttpStatus.CONFLICT);
+		}
 		User user = modelMapper.map(userRegister,User.class);
-		user.setPassword(user.getFirstName()+"@"+user.getMobileNumber());
-		userRepository.save(user);
-		return new ResponseEntity<>("Registered Successfully",HttpStatus.CREATED);
+		SecureRandom secureRandom = new SecureRandom();
+		String generatedPassword = RandomStringUtils.random(10, 0, 0, true, true, null, secureRandom);
+		user.setPassword(passwordEncoder.encode(generatedPassword));
+		try {
+	        User savedUser = userRepository.save(user);  
+
+	        emailService.sendRegistrationEmail(
+	            savedUser.getEmail(),
+	            savedUser.getFirstName(),
+	            generatedPassword
+	        );
+
+	        return new ResponseEntity<>("Registered successfully", HttpStatus.CREATED);
+
+	    } catch (Exception e) {
+	        return new ResponseEntity<>("Registration failed. Please try again.", HttpStatus.INTERNAL_SERVER_ERROR);
+	    }
 	}
 
 	@Override
@@ -36,7 +63,7 @@ public class UserServiceImpl implements UserService {
 
 	    if (userOpt.isPresent()) {
 	        User user = userOpt.get();
-	        if (user.getPassword().equals(userLogin.getPassword())) {
+	        if (passwordEncoder.matches(userLogin.getPassword(), user.getPassword())) {
 	            return ResponseEntity.ok("Login successful");
 	        } 
 	    } 
